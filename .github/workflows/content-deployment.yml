@@ -1,0 +1,10 @@
+name: Content deployment
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deployment placeholder
+        run: echo 'Configure Azure authentication and deployment after prerequisites are approved.'
