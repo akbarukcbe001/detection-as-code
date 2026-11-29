@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/sentinel/schemas/automation-rule.schema.json",
+  "title": "Microsoft Sentinel Automation Rule",
+  "description": "Validation schema for Sentinel automation rule metadata and trigger/action definitions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "name", "displayName", "order", "trigger", "actions", "enabled"],
+  "properties": {
+    "kind": { "const": "AutomationRule" },
+    "name": { "type": "string", "minLength": 1 },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "order": { "type": "integer", "minimum": 1 },
+    "enabled": { "type": "boolean" },
+    "trigger": { "type": "object", "required": ["type"], "properties": { "type": { "enum": ["IncidentCreated", "IncidentUpdated", "AlertCreated"] }, "conditions": { "type": "array", "items": { "type": "object" } } }, "additionalProperties": false },
+    "actions": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["actionType"], "properties": { "actionType": { "type": "string", "minLength": 1 }, "parameters": { "type": "object" } }, "additionalProperties": false } },
+    "metadata": { "$ref": "content-metadata.schema.json" }
+  }
+}
