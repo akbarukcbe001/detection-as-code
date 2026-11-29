@@ -1,0 +1,29 @@
+// WIPRO MDR - Brute Force Sign-in Detection
+// Data source: Microsoft Entra ID Sign-in Logs
+// Detection: 10 or more failed sign-in attempts
+// Grouping: Same user account and source IP within one hour
+
+SigninLogs
+| where TimeGenerated >= ago(1h)
+| where tostring(ResultType) != "0"
+| where isnotempty(UserPrincipalName)
+| where isnotempty(IPAddress)
+| summarize
+    FailedAttempts = count(),
+    FirstFailure = min(TimeGenerated),
+    LastFailure = max(TimeGenerated),
+    FailureReasons = make_set(ResultDescription, 3)
+    by
+    Account = UserPrincipalName,
+    IPAddress,
+    AppDisplayName
+| where FailedAttempts >= 10
+| project
+    Account,
+    IPAddress,
+    AppDisplayName,
+    FailedAttempts,
+    FirstFailure,
+    LastFailure,
+    FailureReasons
+| order by FailedAttempts desc
