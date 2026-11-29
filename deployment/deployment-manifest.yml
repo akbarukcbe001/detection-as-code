@@ -1,0 +1,9 @@
+# Central manifest for Sentinel content deployment.
+version: 1
+content:
+  analytics_rules: []
+  hunting_queries: []
+  parsers: []
+  automation_rules: []
+  playbooks: []
+  workbooks: []
