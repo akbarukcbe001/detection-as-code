@@ -311,11 +311,10 @@ def main():
     if schema is None:
         return 1
 
-    packages = sorted(
-        path
-        for path in ANALYTICS_RULES_DIR.iterdir()
-        if path.is_dir()
-    )
+packages = sorted(
+    path for path in ANALYTICS_RULES_DIR.iterdir()
+    if path.is_dir() and any(path.iterdir())
+)
 
     if not packages:
         error("No analytics rule packages found")
