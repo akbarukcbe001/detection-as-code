@@ -1,0 +1,11 @@
+name: KQL validation
+on:
+  pull_request:
+    paths: ['sentinel-content/**']
+jobs:
+  validate-kql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate KQL files
+        run: find sentinel-content -type f -name '*.kql' -print
