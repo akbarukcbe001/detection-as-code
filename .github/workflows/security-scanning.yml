@@ -1,0 +1,12 @@
+name: Security scanning
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan repository dependencies and content
+        run: echo 'Add approved security scanners for this repository.'
