@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/sentinel/schemas/analytics-rule.schema.json",
+  "title": "Microsoft Sentinel Analytics Rule",
+  "description": "Validation schema for analytics rule content metadata and query configuration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "name", "displayName", "description", "severity", "enabled", "query", "queryFrequency", "queryPeriod"],
+  "properties": {
+    "kind": { "const": "Scheduled" },
+    "name": { "type": "string", "minLength": 1 },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 5000 },
+    "severity": { "enum": ["Informational", "Low", "Medium", "High"] },
+    "enabled": { "type": "boolean" },
+    "query": { "type": "string", "minLength": 1 },
+    "queryFrequency": { "type": "string", "pattern": "^P(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+S)?)?$" },
+    "queryPeriod": { "type": "string", "pattern": "^P(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+S)?)?$" },
+    "triggerOperator": { "enum": ["GreaterThan", "LessThan", "Equal", "NotEqual"] },
+    "triggerThreshold": { "type": "integer", "minimum": 0 },
+    "tactics": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "techniques": { "type": "array", "items": { "type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$" }, "uniqueItems": true },
+    "entityMappings": { "type": "array", "items": { "type": "object" } },
+    "suppressionEnabled": { "type": "boolean" },
+    "suppressionDuration": { "type": "string" },
+    "metadata": { "$ref": "content-metadata.schema.json" }
+  }
+}
