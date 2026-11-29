@@ -1,0 +1,50 @@
+id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
+
+name: "WIPRO - Multiple Failed Sign-ins from Same IP"
+description: >
+  Detects repeated failed Microsoft Entra ID sign-in attempts
+  against the same user account from a single source IP address.
+  This may indicate brute-force password guessing activity.
+
+severity: "Medium"
+
+kind: "Scheduled"
+
+status: "Available"
+
+version: "1.0.0"
+
+queryFile: "query.kql"
+
+queryFrequency: "5m"
+
+queryPeriod: "1h"
+
+triggerOperator: "gt"
+
+triggerThreshold: 0
+
+tactics:
+  - "CredentialAccess"
+
+relevantTechniques:
+  - "T1110"
+
+requiredDataConnectors:
+  - connectorId: "AzureActiveDirectory"
+    dataTypes:
+      - "SigninLogs"
+
+entityMappings:
+  - entityType: "Account"
+    fieldMappings:
+      - identifier: "Name"
+        columnName: "Account"
+
+  - entityType: "IP"
+    fieldMappings:
+      - identifier: "Address"
+        columnName: "IPAddress"
+
+eventGroupingSettings:
+  aggregationKind: "AlertPerResult"
