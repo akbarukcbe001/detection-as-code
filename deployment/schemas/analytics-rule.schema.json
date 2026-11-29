@@ -2,39 +2,42 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wipro.example/schemas/analytics-rule.schema.json",
   "title": "Wipro MDR Microsoft Sentinel Scheduled Analytics Rule",
-  "description": "Validation schema for scheduled Microsoft Sentinel analytics rule content maintained in the Detection-as-Code repository.",
+  "description": "Validation schema for Wipro MDR Detection-as-Code scheduled analytics rule packages.",
   "type": "object",
+
   "required": [
     "id",
     "name",
     "description",
     "severity",
+    "kind",
+    "status",
+    "version",
+    "queryFile",
     "queryFrequency",
     "queryPeriod",
     "triggerOperator",
     "triggerThreshold",
-    "tactics",
-    "query",
-    "version",
-    "kind"
+    "tactics"
   ],
+
   "properties": {
     "id": {
       "type": "string",
-      "format": "uuid",
-      "description": "Unique GUID identifying the analytics rule."
+      "format": "uuid"
     },
+
     "name": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 100,
-      "description": "Display name of the analytics rule."
+      "maxLength": 100
     },
+
     "description": {
       "type": "string",
-      "minLength": 1,
-      "description": "Purpose and detection logic description."
+      "minLength": 1
     },
+
     "severity": {
       "type": "string",
       "enum": [
@@ -44,16 +47,41 @@
         "High"
       ]
     },
+
+    "kind": {
+      "type": "string",
+      "const": "Scheduled"
+    },
+
+    "status": {
+      "type": "string",
+      "enum": [
+        "Available",
+        "Deprecated"
+      ]
+    },
+
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+
+    "queryFile": {
+      "type": "string",
+      "const": "query.kql",
+      "description": "Relative path to the KQL detection query in the same rule package."
+    },
+
     "queryFrequency": {
       "type": "string",
-      "pattern": "^([0-9]+(\\.[0-9]+)?(s|m|h|d))+$",
-      "description": "How frequently the scheduled query runs."
+      "pattern": "^[0-9]+(s|m|h|d)$"
     },
+
     "queryPeriod": {
       "type": "string",
-      "pattern": "^([0-9]+(\\.[0-9]+)?(s|m|h|d))+$",
-      "description": "Lookback period evaluated by the query."
+      "pattern": "^[0-9]+(s|m|h|d)$"
     },
+
     "triggerOperator": {
       "type": "string",
       "enum": [
@@ -62,11 +90,13 @@
         "eq"
       ]
     },
+
     "triggerThreshold": {
       "type": "integer",
       "minimum": 0,
       "maximum": 10000
     },
+
     "tactics": {
       "type": "array",
       "minItems": 1,
@@ -94,26 +124,16 @@
         ]
       }
     },
+
     "relevantTechniques": {
       "type": "array",
+      "uniqueItems": true,
       "items": {
         "type": "string",
         "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"
-      },
-      "uniqueItems": true
+      }
     },
-    "status": {
-      "type": "string",
-      "enum": [
-        "Available",
-        "Deprecated"
-      ]
-    },
-    "query": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Kusto Query Language detection query."
-    },
+
     "requiredDataConnectors": {
       "type": "array",
       "items": {
@@ -139,6 +159,7 @@
         "additionalProperties": false
       }
     },
+
     "entityMappings": {
       "type": "array",
       "items": {
@@ -178,8 +199,12 @@
         "additionalProperties": false
       }
     },
+
     "eventGroupingSettings": {
       "type": "object",
+      "required": [
+        "aggregationKind"
+      ],
       "properties": {
         "aggregationKind": {
           "type": "string",
@@ -189,19 +214,9 @@
           ]
         }
       },
-      "required": [
-        "aggregationKind"
-      ],
       "additionalProperties": false
-    },
-    "version": {
-      "type": "string",
-      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
-    },
-    "kind": {
-      "type": "string",
-      "const": "Scheduled"
     }
   },
-  "additionalProperties": true
+
+  "additionalProperties": false
 }
