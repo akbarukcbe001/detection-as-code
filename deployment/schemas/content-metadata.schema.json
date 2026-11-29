@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/sentinel/schemas/content-metadata.schema.json",
+  "title": "Sentinel Content Metadata",
+  "description": "Reusable metadata schema for Sentinel content assets.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "author": { "type": "string", "minLength": 1 },
+    "createdDate": { "type": "string", "format": "date" },
+    "lastModifiedDate": { "type": "string", "format": "date" },
+    "owner": { "type": "string", "minLength": 1 },
+    "category": { "type": "string", "minLength": 1 },
+    "tags": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "references": { "type": "array", "items": { "type": "string", "format": "uri" } },
+    "supportedProducts": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+  }
+}
