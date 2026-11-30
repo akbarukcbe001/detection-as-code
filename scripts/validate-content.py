@@ -23,6 +23,7 @@ Dependencies:
 import json
 import sys
 import hashlib
+import re
 
 from collections import defaultdict
 from pathlib import Path
@@ -49,6 +50,38 @@ SCHEMA_FILE = (
 METADATA_FILE = "analytic-rule.yaml"
 README_FILE = "README.md"
 
+# Metadata quality standards
+ALLOWED_SEVERITIES = {
+    "Informational",
+    "Low",
+    "Medium",
+    "High"
+}
+
+MIN_NAME_LENGTH = 10
+MAX_NAME_LENGTH = 120
+
+MIN_DESCRIPTION_LENGTH = 50
+MAX_DESCRIPTION_LENGTH = 1000
+
+SEMVER_PATTERN = re.compile(
+    r"^(0|[1-9]\d*)\."
+    r"(0|[1-9]\d*)\."
+    r"(0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z.-]+)?"
+    r"(?:\+[0-9A-Za-z.-]+)?$"
+)
+
+PLACEHOLDER_VALUES = {
+    "test",
+    "todo",
+    "tbd",
+    "sample",
+    "untitled",
+    "rule name",
+    "description",
+    "enter description here"
+}
 
 # ============================================================
 # VALIDATION COUNTERS
@@ -180,6 +213,143 @@ def validate_metadata(metadata, schema, package_path):
     )
 
     return True
+
+# ============================================================
+# METADATA QUALITY VALIDATION
+# ============================================================
+
+def validate_metadata_quality(metadata, package_path):
+    """
+    Validate the quality of analytics rule metadata.
+
+    Checks:
+    1. Rule name length and meaningful content
+    2. Description length and meaningful content
+    3. Severity value
+    4. Semantic version format
+    """
+
+    quality_errors = 0
+
+    # --------------------------------------------------------
+    # 1. RULE NAME VALIDATION
+    # --------------------------------------------------------
+
+    name = metadata.get("name")
+
+    if not isinstance(name, str) or not name.strip():
+        log_error(
+            f"{package_path}: Rule name is missing or invalid"
+        )
+        quality_errors += 1
+
+    else:
+        normalized_name = " ".join(name.split())
+        name_lower = normalized_name.casefold()
+
+        if not MIN_NAME_LENGTH <= len(normalized_name) <= MAX_NAME_LENGTH:
+            log_error(
+                f"{package_path}: Rule name must contain "
+                f"{MIN_NAME_LENGTH}-{MAX_NAME_LENGTH} characters"
+            )
+            quality_errors += 1
+
+        elif name_lower in PLACEHOLDER_VALUES:
+            log_error(
+                f"{package_path}: Rule name contains placeholder text"
+            )
+            quality_errors += 1
+
+        elif re.match(
+            r"^(test|todo|tbd|sample|untitled)(\s|[-_:])",
+            name_lower
+        ):
+            log_error(
+                f"{package_path}: Rule name appears to be a placeholder"
+            )
+            quality_errors += 1
+
+    # --------------------------------------------------------
+    # 2. DESCRIPTION VALIDATION
+    # --------------------------------------------------------
+
+    description = metadata.get("description")
+
+    if not isinstance(description, str) or not description.strip():
+        log_error(
+            f"{package_path}: Rule description is missing or invalid"
+        )
+        quality_errors += 1
+
+    else:
+        normalized_description = " ".join(description.split())
+        description_lower = normalized_description.casefold()
+
+        if not (
+            MIN_DESCRIPTION_LENGTH
+            <= len(normalized_description)
+            <= MAX_DESCRIPTION_LENGTH
+        ):
+            log_error(
+                f"{package_path}: Description must contain "
+                f"{MIN_DESCRIPTION_LENGTH}-{MAX_DESCRIPTION_LENGTH} characters"
+            )
+            quality_errors += 1
+
+        elif description_lower in PLACEHOLDER_VALUES:
+            log_error(
+                f"{package_path}: Description contains placeholder text"
+            )
+            quality_errors += 1
+
+        elif description_lower in {
+            "detects suspicious activity",
+            "detects security threats",
+            "sample description",
+            "todo"
+        }:
+            log_error(
+                f"{package_path}: Description is too generic"
+            )
+            quality_errors += 1
+
+    # --------------------------------------------------------
+    # 3. SEVERITY VALIDATION
+    # --------------------------------------------------------
+
+    severity = metadata.get("severity")
+
+    if not isinstance(severity, str) or severity not in ALLOWED_SEVERITIES:
+        log_error(
+            f"{package_path}: Invalid severity '{severity}'. "
+            f"Allowed values: {', '.join(sorted(ALLOWED_SEVERITIES))}"
+        )
+        quality_errors += 1
+
+    # --------------------------------------------------------
+    # 4. VERSION VALIDATION
+    # --------------------------------------------------------
+
+    version = metadata.get("version")
+
+    if not isinstance(version, str) or not SEMVER_PATTERN.fullmatch(version):
+        log_error(
+            f"{package_path}: Invalid version '{version}'. "
+            "Expected Semantic Versioning format, e.g. 1.0.0"
+        )
+        quality_errors += 1
+
+    # --------------------------------------------------------
+    # FINAL RESULT
+    # --------------------------------------------------------
+
+    if quality_errors == 0:
+        log_pass(
+            f"{package_path.name}: Metadata quality validation passed"
+        )
+        return True
+
+    return False
 
 
 # ============================================================
@@ -468,6 +638,9 @@ def validate_package(package_path, schema):
 
     # Validate metadata against schema.
     validate_metadata(metadata, schema, package_path)
+
+    # Validate metadata quality.
+    validate_metadata_quality(metadata, package_path)
 
     # Validate query file.
     validate_query_file(package_path, metadata)
