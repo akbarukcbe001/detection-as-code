@@ -22,6 +22,7 @@ Dependencies:
 
 import json
 import sys
+import hashlib
 
 from collections import defaultdict
 from pathlib import Path
@@ -57,7 +58,10 @@ TOTAL_PACKAGES = 0
 ERRORS = 0
 WARNINGS = 0
 
+# Duplicate detection registries
 RULE_IDS = defaultdict(list)
+RULE_NAMES = defaultdict(list)
+QUERY_HASHES = defaultdict(list)
 
 
 # ============================================================
@@ -274,6 +278,9 @@ def validate_query_file(package_path, metadata):
         f"{package_path.name}: Query file exists and is non-empty"
     )
 
+    # Register KQL content fingerprint for duplicate detection.
+    register_query_hash(package_path, query_path)
+
     return True
 
 
@@ -315,6 +322,111 @@ def validate_duplicate_rule_ids():
 
     if not duplicate_found:
         log_pass("Analytics rule ID uniqueness validation passed")
+
+def validate_duplicate_rule_names():
+    """
+    Detect duplicate analytics rule names across packages.
+    """
+
+    duplicate_found = False
+
+    for rule_name, package_paths in RULE_NAMES.items():
+
+        if len(package_paths) > 1:
+            duplicate_found = True
+
+            locations = ", ".join(
+                str(path) for path in package_paths
+            )
+
+            log_error(
+                f"Duplicate analytics rule name '{rule_name}' "
+                f"found in: {locations}"
+            )
+
+    if not duplicate_found:
+        log_pass("Analytics rule name uniqueness validation passed")
+
+
+ def validate_duplicate_kql_queries():
+     """
+     Detect identical KQL query content across packages.
+
+     Identical queries generate warnings rather than errors.
+     """
+
+     duplicate_found = False
+
+     for query_hash, query_locations in QUERY_HASHES.items():
+
+         if len(query_locations) > 1:
+             duplicate_found = True
+
+             locations = ", ".join(
+                 str(package_path)
+                 for package_path, query_path in query_locations
+             )
+
+             log_warning(
+                 f"Identical KQL query detected "
+                 f"(SHA-256: {query_hash[:12]}): {locations}"
+             )
+
+     if not duplicate_found:
+         log_pass("KQL content uniqueness validation passed")
+
+ def register_rule_name(metadata, package_path):
+     """
+     Register analytics rule names for duplicate detection.
+
+     Names are compared case-insensitively, with repeated
+     whitespace normalised.
+     """
+
+     rule_name = metadata.get("name")
+
+     if isinstance(rule_name, str) and rule_name.strip():
+         normalized_name = " ".join(rule_name.split()).casefold()
+
+         RULE_NAMES[normalized_name].append(package_path)
+
+
+ def register_query_hash(package_path, query_path):
+     """
+     Register a SHA-256 fingerprint of KQL content.
+
+     Normalises line endings and trailing whitespace before
+     calculating the fingerprint.
+     """
+
+     try:
+         query_content = query_path.read_text(encoding="utf-8")
+
+         normalized_query = "\n".join(
+             line.rstrip()
+             for line in query_content.replace(
+                 "\r\n", "\n"
+             ).replace("\r", "\n").splitlines()
+         ).strip()
+
+         if not normalized_query:
+             log_error(
+                 f"{package_path}: KQL query contains only whitespace"
+             )
+             return
+
+         query_hash = hashlib.sha256(
+             normalized_query.encode("utf-8")
+         ).hexdigest()
+
+         QUERY_HASHES[query_hash].append(
+             (package_path, query_path)
+         )
+
+     except OSError as error:
+        log_error(
+            f"{package_path}: Unable to read KQL query: {error}"
+        )
 
 
 # ============================================================
@@ -364,6 +476,9 @@ def validate_package(package_path, schema):
 
     # Register rule ID.
     register_rule_id(metadata, package_path)
+
+    # Register rule name.
+    register_rule_name(metadata, package_path)
 
     # Validate metadata against schema.
     validate_metadata(metadata, schema, package_path)
@@ -417,6 +532,8 @@ def main():
 
     # Check duplicate rule IDs across all packages.
     validate_duplicate_rule_ids()
+    validate_duplicate_rule_names()
+    validate_duplicate_kql_queries()
 
     # Print validation summary.
     print("\n" + "=" * 65)
