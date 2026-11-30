@@ -349,31 +349,31 @@ def validate_duplicate_rule_names():
 
 
   def validate_duplicate_kql_queries():
-     """
-     Detect identical KQL query content across packages.
+      """
+      Detect identical KQL query content across packages.
 
-     Identical queries generate warnings rather than errors.
-     """
+      Identical queries generate warnings rather than errors.
+      """
 
-     duplicate_found = False
+      duplicate_found = False
 
-     for query_hash, query_locations in QUERY_HASHES.items():
+      for query_hash, query_locations in QUERY_HASHES.items():
 
-         if len(query_locations) > 1:
-             duplicate_found = True
+          if len(query_locations) > 1:
+              duplicate_found = True
+ 
+              locations = ", ".join(
+                  str(package_path)
+                  for package_path, query_path in query_locations
+              )
 
-             locations = ", ".join(
-                 str(package_path)
-                 for package_path, query_path in query_locations
-             )
+              log_warning(
+                  f"Identical KQL query detected "
+                  f"(SHA-256: {query_hash[:12]}): {locations}"
+              )
 
-             log_warning(
-                 f"Identical KQL query detected "
-                 f"(SHA-256: {query_hash[:12]}): {locations}"
-             )
-
-     if not duplicate_found:
-         log_pass("KQL content uniqueness validation passed")
+      if not duplicate_found:
+          log_pass("KQL content uniqueness validation passed")
 
  def register_rule_name(metadata, package_path):
      """
