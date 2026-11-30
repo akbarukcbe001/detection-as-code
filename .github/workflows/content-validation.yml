@@ -1,11 +1,55 @@
-name: Content validation
+
+name: Content Validation
+
 on:
   pull_request:
-    paths: ['sentinel-content/**', 'deployment/**']
+    paths:
+      - 'sentinel-content/**'
+      - 'deployment/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'requirements.txt'
+      - '.github/workflows/content-validation.yml'
+
+permissions:
+  contents: read
+
 jobs:
   validate:
+    name: Validate Detection Content
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Validate repository structure
         run: test -f README.md
+
+      # Python content and metadata validation
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Validate content metadata and schema
+        run: python scripts/validate-content.py
+
+      # Microsoft Kusto KQL syntax validation
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore KQL validator dependencies
+        run: dotnet restore tests/kql/KqlValidator/KqlValidator.csproj
+
+      - name: Validate KQL syntax
+        run: >
+          dotnet run
+          --no-restore
+          --project tests/kql/KqlValidator
+          -- sentinel-content/analytics-rules
