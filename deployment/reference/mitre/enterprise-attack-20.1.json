@@ -1,15 +1,3 @@
-Valid tactics
-    CredentialAccess
-    Execution
-    Persistence
-    ...
-
-Valid techniques
-    T1110
-    T1110.001
-    T1059
-    ...
-
 tactics:
   - "CredentialAccess"
   - "Execution"
