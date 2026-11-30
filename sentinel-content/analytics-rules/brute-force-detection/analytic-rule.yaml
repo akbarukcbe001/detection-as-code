@@ -2,12 +2,11 @@ id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
 
 name: "WIPRO - Multiple Failed Sign-ins from Same IP"
 description: >
-    Detects suspicious activity
-  # Detects repeated failed Microsoft Entra ID sign-in attempts
-  # against the same user account from a single source IP address.
-  # This may indicate brute-force password guessing activity.
+    Detects repeated failed Microsoft Entra ID sign-in attempts
+    against the same user account from a single source IP address.
+    This may indicate brute-force password guessing activity.
 
-severity: "Medium"
+severity: "Critical"
 
 kind: "Scheduled"
 
