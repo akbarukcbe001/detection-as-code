@@ -12,7 +12,7 @@ kind: "Scheduled"
 
 status: "Available"
 
-version: "1.0"
+version: "1.0.0"
 
 queryFile: "query.kql"
 
