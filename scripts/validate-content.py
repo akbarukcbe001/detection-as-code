@@ -348,7 +348,7 @@ def validate_duplicate_rule_names():
         log_pass("Analytics rule name uniqueness validation passed")
 
 
- def validate_duplicate_kql_queries():
+  def validate_duplicate_kql_queries():
      """
      Detect identical KQL query content across packages.
 
