@@ -6,13 +6,13 @@ description: >
     against the same user account from a single source IP address.
     This may indicate brute-force password guessing activity.
 
-severity: "Critical"
+severity: "Medium"
 
 kind: "Scheduled"
 
 status: "Available"
 
-version: "1.0.0"
+version: "1.0"
 
 queryFile: "query.kql"
 
