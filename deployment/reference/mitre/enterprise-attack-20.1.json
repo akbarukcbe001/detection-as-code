@@ -1,14 +1,3 @@
-<<<<<<< Updated upstream
-tactics:
-  - "CredentialAccess"
-  - "Execution"
-  - "Persistence"
-
-relevantTechniques:
-  - "T1110"
-  - "T1110.001"
-  - "T1059"
-=======
 {
     "type": "bundle",
     "id": "bundle--334dd54f-ac9f-4990-9d9e-e51ecfff5430",
@@ -954579,4 +954568,3 @@ relevantTechniques:
         }
     ]
 }
->>>>>>> Stashed changes

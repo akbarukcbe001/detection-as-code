@@ -479,6 +479,25 @@ def validate_metadata_quality(metadata, package_path):
 # MITRE ATT&CK MAPPING VALIDATION
 # ============================================================
 
+# Sentinel tactic names -> MITRE ATT&CK STIX short names
+SENTINEL_TO_MITRE_TACTIC = {
+    "Reconnaissance": "reconnaissance",
+    "ResourceDevelopment": "resource-development",
+    "InitialAccess": "initial-access",
+    "Execution": "execution",
+    "Persistence": "persistence",
+    "PrivilegeEscalation": "privilege-escalation",
+    "DefenseEvasion": "defense-evasion",
+    "CredentialAccess": "credential-access",
+    "Discovery": "discovery",
+    "LateralMovement": "lateral-movement",
+    "Collection": "collection",
+    "CommandAndControl": "command-and-control",
+    "Exfiltration": "exfiltration",
+    "Impact": "impact"
+}
+
+
 def validate_mitre_mapping(metadata, package_path):
     """
     Validate MITRE ATT&CK tactics and techniques.
@@ -507,19 +526,29 @@ def validate_mitre_mapping(metadata, package_path):
 
     for tactic in tactics:
 
-        if not isinstance(tactic, str) or tactic not in MITRE_TACTICS:
+        if not isinstance(tactic, str):
             log_error(
                 f"{package_path}: Invalid MITRE tactic '{tactic}'"
             )
             quality_errors += 1
             continue
 
-        valid_declared_tactics.add(tactic)
+        mitre_tactic = SENTINEL_TO_MITRE_TACTIC.get(tactic)
+
+        if mitre_tactic is None or mitre_tactic not in MITRE_TACTICS:
+            log_error(
+                f"{package_path}: Invalid Sentinel/MITRE tactic '{tactic}'"
+            )
+            quality_errors += 1
+            continue
+
+        valid_declared_tactics.add(mitre_tactic)
 
         log_pass(
-            f"{package_path.name}: MITRE tactic "
-            f"'{tactic}' is valid"
+            f"{package_path.name}: Sentinel tactic '{tactic}' "
+            f"mapped to MITRE tactic '{mitre_tactic}'"
         )
+
 
     # 2. Validate techniques and sub-techniques
 
