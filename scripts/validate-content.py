@@ -50,6 +50,15 @@ SCHEMA_FILE = (
 METADATA_FILE = "analytic-rule.yaml"
 README_FILE = "README.md"
 
+# MITRE ATT&CK reference dataset
+MITRE_REFERENCE_FILE = (
+    ROOT_DIR
+    / "deployment"
+    / "reference"
+    / "mitre"
+    / "enterprise-attack-20.1.json"
+)
+
 # Metadata quality standards
 ALLOWED_SEVERITIES = {
     "Informational",
@@ -95,6 +104,9 @@ WARNINGS = 0
 RULE_IDS = defaultdict(list)
 RULE_NAMES = defaultdict(list)
 QUERY_HASHES = defaultdict(list)
+# MITRE ATT&CK reference registries
+MITRE_TACTICS = {}
+MITRE_TECHNIQUES = {}
 
 
 # ============================================================
@@ -174,6 +186,127 @@ def load_schema():
 
     return None
 
+
+# ============================================================
+# MITRE ATT&CK REFERENCE LOADING
+# ============================================================
+
+def load_mitre_reference():
+    """
+    Load the official MITRE ATT&CK Enterprise STIX dataset.
+
+    Extracts:
+    - Valid Enterprise ATT&CK tactics
+    - Valid techniques and sub-techniques
+    - Tactic associations for each technique
+    """
+
+    global MITRE_TACTICS, MITRE_TECHNIQUES
+
+    if not MITRE_REFERENCE_FILE.is_file():
+        log_error(
+            f"MITRE reference dataset not found: "
+            f"{MITRE_REFERENCE_FILE}"
+        )
+        return False
+
+    try:
+        with MITRE_REFERENCE_FILE.open(
+            "r", encoding="utf-8"
+        ) as file:
+            dataset = json.load(file)
+
+    except (json.JSONDecodeError, OSError) as error:
+        log_error(f"Unable to load MITRE reference dataset: {error}")
+        return False
+
+    objects = dataset.get("objects")
+
+    if not isinstance(objects, list):
+        log_error("Invalid MITRE STIX dataset: missing objects list")
+        return False
+
+    tactics = {}
+    techniques = {}
+
+    # --------------------------------------------------------
+    # Extract Enterprise ATT&CK tactics
+    # --------------------------------------------------------
+
+    for item in objects:
+
+        if item.get("type") != "x-mitre-tactic":
+            continue
+
+        if item.get("revoked") or item.get("x_mitre_deprecated"):
+            continue
+
+        short_name = item.get("x_mitre_shortname")
+
+        if isinstance(short_name, str) and short_name.strip():
+            tactics[short_name] = item.get("name", short_name)
+
+    # --------------------------------------------------------
+    # Extract Enterprise ATT&CK techniques
+    # --------------------------------------------------------
+
+    for item in objects:
+
+        if item.get("type") != "attack-pattern":
+            continue
+
+        if item.get("revoked") or item.get("x_mitre_deprecated"):
+            continue
+
+        # Include only Enterprise ATT&CK objects.
+        domains = item.get("x_mitre_domains", [])
+
+        if "enterprise-attack" not in domains:
+            continue
+
+        external_id = None
+
+        for reference in item.get("external_references", []):
+            if reference.get("source_name") == "mitre-attack":
+                external_id = reference.get("external_id")
+                break
+
+        if not external_id:
+            continue
+
+        # Extract tactics associated with this technique.
+        associated_tactics = set()
+
+        for phase in item.get("kill_chain_phases", []):
+
+            if phase.get("kill_chain_name") == "mitre-attack":
+                phase_name = phase.get("phase_name")
+
+                if phase_name:
+                    associated_tactics.add(phase_name)
+
+        techniques[external_id] = {
+            "name": item.get("name", external_id),
+            "tactics": associated_tactics
+        }
+
+    if not tactics or not techniques:
+        log_error(
+            "MITRE reference dataset loaded, but no valid "
+            "Enterprise ATT&CK tactics or techniques were found"
+        )
+        return False
+
+    MITRE_TACTICS = tactics
+    MITRE_TECHNIQUES = techniques
+
+    log_pass(
+        f"MITRE ATT&CK reference loaded: "
+        f"{len(MITRE_TACTICS)} tactics, "
+        f"{len(MITRE_TECHNIQUES)} techniques/sub-techniques"
+    )
+
+    return True
 
 # ============================================================
 # METADATA VALIDATION
@@ -268,6 +401,141 @@ def validate_metadata_quality(metadata, package_path):
                 f"{package_path}: Rule name appears to be a placeholder"
             )
             quality_errors += 1
+
+    # ============================================================
+# MITRE ATT&CK MAPPING VALIDATION
+# ============================================================
+
+ def validate_mitre_mapping(metadata, package_path):
+     """
+     Validate MITRE ATT&CK tactics and techniques.
+
+     Checks:
+     1. At least one tactic is declared.
+     2. Every tactic exists in Enterprise ATT&CK.
+     3. At least one technique is declared.
+     4. Every technique/sub-technique exists.
+     5. Each technique is associated with a declared tactic.
+     """
+
+     quality_errors = 0
+
+     tactics = metadata.get("tactics")
+     techniques = metadata.get("relevantTechniques")
+
+     # --------------------------------------------------------
+     # 1. Validate tactics
+     # --------------------------------------------------------
+
+     if not isinstance(tactics, list) or not tactics:
+         log_error(
+             f"{package_path}: At least one MITRE tactic is required"
+         )
+         return False
+
+     if len(tactics) != len(set(tactics)):
+         log_error(
+             f"{package_path}: Duplicate MITRE tactics detected"
+         )
+         quality_errors += 1
+
+     valid_declared_tactics = set()
+
+     for tactic in tactics:
+
+         if not isinstance(tactic, str) or tactic not in MITRE_TACTICS:
+             log_error(
+                 f"{package_path}: Invalid MITRE tactic '{tactic}'"
+             )
+             quality_errors += 1
+             continue
+
+         valid_declared_tactics.add(tactic)
+
+         log_pass(
+             f"{package_path.name}: MITRE tactic "
+             f"'{tactic}' is valid"
+         )
+
+    # --------------------------------------------------------
+    # 2. Validate techniques and sub-techniques
+    # --------------------------------------------------------
+
+    if not isinstance(techniques, list) or not techniques:
+        log_error(
+            f"{package_path}: At least one MITRE technique "
+            "is required"
+        )
+        return False
+
+    if len(techniques) != len(set(techniques)):
+        log_error(
+            f"{package_path}: Duplicate MITRE techniques detected"
+        )
+        quality_errors += 1
+
+    for technique_id in techniques:
+
+        if not isinstance(technique_id, str):
+            log_error(
+                f"{package_path}: Invalid technique identifier "
+                f"'{technique_id}'"
+            )
+            quality_errors += 1
+            continue
+
+        technique = MITRE_TECHNIQUES.get(technique_id)
+
+        if technique is None:
+            log_error(
+                f"{package_path}: Unknown MITRE technique "
+                f"'{technique_id}'"
+            )
+            quality_errors += 1
+            continue
+
+        log_pass(
+            f"{package_path.name}: MITRE technique "
+            f"'{technique_id}' is valid"
+        )
+
+        # ----------------------------------------------------
+        # 3. Verify tactic-technique association
+        # ----------------------------------------------------
+
+        associated_tactics = technique["tactics"]
+
+        matching_tactics = (
+            valid_declared_tactics & associated_tactics
+        )
+
+        if not matching_tactics:
+            expected = ", ".join(
+                sorted(associated_tactics)
+            ) or "No tactic association found"
+
+            log_error(
+                f"{package_path}: Technique '{technique_id}' "
+                f"does not match declared tactics. "
+                f"ATT&CK associated tactics: {expected}"
+            )
+
+            quality_errors += 1
+
+        else:
+            log_pass(
+                f"{package_path.name}: Technique "
+                f"'{technique_id}' is associated with "
+                f"{', '.join(sorted(matching_tactics))}"
+            )
+
+    if quality_errors == 0:
+        log_pass(
+            f"{package_path.name}: MITRE ATT&CK mapping validation passed"
+        )
+        return True
+
+    return False
 
     # --------------------------------------------------------
     # 2. DESCRIPTION VALIDATION
@@ -642,6 +910,9 @@ def validate_package(package_path, schema):
     # Validate metadata quality.
     validate_metadata_quality(metadata, package_path)
 
+    # Validate MITRE ATT&CK mappings.
+    validate_mitre_mapping(metadata, package_path)
+
     # Validate query file.
     validate_query_file(package_path, metadata)
 
@@ -672,6 +943,15 @@ def main():
 
     if schema is None:
         return 1
+
+    # Load MITRE ATT&CK reference dataset.
+    if not load_mitre_reference():
+        return 1
+
+   domains = item.get("x_mitre_domains", [])
+
+   if "enterprise-attack" not in domains:
+       continue
 
     # Discover packages.
     # Completely empty placeholder directories are skipped.
