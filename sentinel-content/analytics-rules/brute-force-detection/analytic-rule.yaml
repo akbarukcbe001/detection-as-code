@@ -25,7 +25,7 @@ triggerOperator: "gt"
 triggerThreshold: 0
 
 tactics:
-  - "CredentialAccess"
+  - "credential-access"
 
 relevantTechniques:
   - "T1110"
