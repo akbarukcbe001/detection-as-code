@@ -56,7 +56,7 @@ MITRE_REFERENCE_FILE = (
     / "deployment"
     / "reference"
     / "mitre"
-    / "enterprise-attack-20.1.json"
+    / "mitre-index.json"
 )
 
 # Metadata quality standards
@@ -191,43 +191,62 @@ def load_schema():
 # MITRE ATT&CK REFERENCE LOADING
 # ============================================================
 
-def load_mitre_reference():
-    """
-    Load the official MITRE ATT&CK Enterprise STIX dataset.
 
-    Extracts:
-    - Valid Enterprise ATT&CK tactics
-    - Valid techniques and sub-techniques
-    - Tactic associations for each technique
-    """
+def load_mitre_reference():
+    """Load the compact MITRE ATT&CK reference index."""
 
     global MITRE_TACTICS, MITRE_TECHNIQUES
 
     if not MITRE_REFERENCE_FILE.is_file():
-        log_error(
-            f"MITRE reference dataset not found: "
-            f"{MITRE_REFERENCE_FILE}"
-        )
+        print(f"[ERROR] MITRE index not found: {MITRE_REFERENCE_FILE}")
         return False
 
     try:
-        with MITRE_REFERENCE_FILE.open(
-            "r", encoding="utf-8"
-        ) as file:
-            dataset = json.load(file)
+        with MITRE_REFERENCE_FILE.open("r", encoding="utf-8") as file:
+            index = json.load(file)
 
     except (json.JSONDecodeError, OSError) as error:
-        log_error(f"Unable to load MITRE reference dataset: {error}")
+        print(f"[ERROR] Unable to load MITRE index: {error}")
         return False
 
-    objects = dataset.get("objects")
-
-    if not isinstance(objects, list):
-        log_error("Invalid MITRE STIX dataset: missing objects list")
+    if index.get("schemaVersion") != "1.0":
+        print("[ERROR] Unsupported MITRE index schema version")
         return False
 
-    tactics = {}
-    techniques = {}
+    if index.get("attackVersion") != "20.1":
+        print("[ERROR] Unexpected MITRE ATT&CK version")
+        return False
+
+    tactics = index.get("tactics")
+    techniques = index.get("techniques")
+
+    if not isinstance(tactics, dict) or not tactics:
+        print("[ERROR] MITRE tactic reference is missing or invalid")
+        return False
+
+    if not isinstance(techniques, dict) or not techniques:
+        print("[ERROR] MITRE technique reference is missing or invalid")
+        return False
+
+    source = index.get("source", {})
+    source_checksum = source.get("sha256")
+
+    if not isinstance(source_checksum, str) or len(source_checksum) != 64:
+        print("[ERROR] MITRE source checksum is missing or invalid")
+        return False
+
+    MITRE_TACTICS = tactics
+    MITRE_TECHNIQUES = techniques
+
+    print(
+        "[PASS] MITRE ATT&CK reference loaded: "
+        f"{len(MITRE_TACTICS)} tactics, "
+        f"{len(MITRE_TECHNIQUES)} techniques/sub-techniques "
+        f"(version {index['attackVersion']})"
+    )
+
+    return True
+
 
     # --------------------------------------------------------
     # Extract Enterprise ATT&CK tactics
@@ -591,7 +610,7 @@ def validate_mitre_mapping(metadata, package_path):
 
         # 3. Verify tactic-technique association
 
-        associated_tactics = technique["tactics"]
+        associated_tactics = set(technique["tactics"])
 
         matching_tactics = (
             valid_declared_tactics & associated_tactics
