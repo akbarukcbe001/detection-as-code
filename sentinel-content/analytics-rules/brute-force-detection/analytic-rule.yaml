@@ -28,7 +28,9 @@ tactics:
   - "CredentialAccess"
 
 relevantTechniques:
-  - "T1110"
+  - "T1059"
+  # - "T1110"
+
 
 requiredDataConnectors:
   - connectorId: "AzureActiveDirectory"
