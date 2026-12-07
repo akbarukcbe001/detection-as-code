@@ -1,6 +1,6 @@
 id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
 
-name: "WIPRO - Multiple Failed Sign-ins from Same IP 101"
+name: "TEST - Multiple Failed Sign-ins from Same IP 101"
 description: >
     Detects repeated failed Microsoft Entra ID sign-in attempts
     against the same user account from a single source IP address.
@@ -28,8 +28,7 @@ tactics:
   - "CredentialAccess"
 
 relevantTechniques:
-  - "T1059"
-  # - "T1110"
+  - "T1110"
 
 
 requiredDataConnectors:
