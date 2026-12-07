@@ -77,7 +77,8 @@ jobs:
         run: |
           dotnet run \
             --project tests/kql/KqlValidator/KqlValidator.csproj \
-            --configuration Release
+            --configuration Release \
+            -- sentinel-content/analytics-rules
 
       - name: Generate Sentinel deployment payloads
         shell: pwsh
