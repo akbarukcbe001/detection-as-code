@@ -10,3 +10,6 @@ venv/
 # IDE settings
 .vscode/
 .idea/
+
+# Generated Sentinel deployment payloads
+deployment/output/

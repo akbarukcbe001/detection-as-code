@@ -1,7 +1,13 @@
+
 # Central manifest for Sentinel content deployment.
 version: 1
+
 content:
-  analytics_rules: []
+  analytics_rules:
+    - id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
+      path: "sentinel-content/analytics-rules/brute-force-detection"
+      enabled: true
+
   hunting_queries: []
   parsers: []
   automation_rules: []

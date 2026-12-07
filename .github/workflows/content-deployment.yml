@@ -1,10 +1,172 @@
-name: Content deployment
+
+name: Detection Content Deployment
+
 on:
   workflow_dispatch:
+    inputs:
+      azure_account:
+        description: Select Azure GitHub Environment
+        required: true
+        type: choice
+        options:
+          - account-a
+          - account-b
+
+      resource_group_name:
+        description: Existing Sentinel resource group
+        required: true
+        type: string
+        default: rg-sentinel-poc-1
+
+      workspace_name:
+        description: Existing Log Analytics workspace
+        required: true
+        type: string
+        default: law-sentinel-poc-01
+
+permissions:
+  contents: read
+
 jobs:
-  deploy:
+
+  # ============================================================
+  # JOB 1: VALIDATE CONTENT AND GENERATE DEPLOYMENT ARTIFACT
+  # ============================================================
+
+  validate-and-package:
+    name: Validate and Package Detection Content
     runs-on: ubuntu-latest
+
+    env:
+      RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
+      WORKSPACE_NAME: ${{ inputs.workspace_name }}
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Deployment placeholder
-        run: echo 'Configure Azure authentication and deployment after prerequisites are approved.'
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Set up PowerShell YAML module
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module powershell-yaml -Scope CurrentUser -Force
+          Import-Module powershell-yaml -ErrorAction Stop
+
+          Write-Host "[PASS] powershell-yaml installed."
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Validate detection content
+        run: |
+          python scripts/validate-content.py
+
+      - name: Validate KQL syntax
+        run: |
+          dotnet run \
+            --project tests/kql/KqlValidator/KqlValidator.csproj \
+            --configuration Release
+
+      - name: Generate Sentinel deployment payloads
+        shell: pwsh
+        run: |
+          ./scripts/deploy-content.ps1 `
+            -ResourceGroupName $env:RESOURCE_GROUP_NAME `
+            -WorkspaceName $env:WORKSPACE_NAME
+
+      - name: Upload deployment payload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-deployment-payload
+          path: deployment/output/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # ============================================================
+  # JOB 2: APPROVAL-GATED AZURE DEPLOYMENT
+  # ============================================================
+
+  deploy-to-sentinel:
+    name: Deploy Approved Detection Content
+    runs-on: ubuntu-latest
+    needs: validate-and-package
+
+    environment:
+      name: dev-${{ inputs.azure_account }}
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
+      WORKSPACE_NAME: ${{ inputs.workspace_name }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download deployment payload artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sentinel-deployment-payload
+          path: deployment/output
+
+      - name: Install PowerShell YAML module
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module powershell-yaml -Scope CurrentUser -Force
+          Import-Module powershell-yaml -ErrorAction Stop
+
+      - name: Azure Login using OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Azure identity
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ACTUAL_TENANT=$(az account show --query tenantId -o tsv)
+          ACTUAL_SUBSCRIPTION=$(az account show --query id -o tsv)
+
+          [[ "$ACTUAL_TENANT" == "$AZURE_TENANT_ID" ]]
+          [[ "$ACTUAL_SUBSCRIPTION" == "$AZURE_SUBSCRIPTION_ID" ]]
+
+          echo "[PASS] Azure OIDC authentication verified."
+
+      - name: Verify deployment artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -n "$(find deployment/output -maxdepth 1 -name '*.json' -print -quit)"
+
+          echo "[PASS] Deployment payload artifact found."
+          ls -lh deployment/output/
+
+      - name: Deploy detection content to Sentinel
+        shell: pwsh
+        run: |
+          ./scripts/deploy-content.ps1 `
+            -ResourceGroupName $env:RESOURCE_GROUP_NAME `
+            -WorkspaceName $env:WORKSPACE_NAME `
+            -Deploy
