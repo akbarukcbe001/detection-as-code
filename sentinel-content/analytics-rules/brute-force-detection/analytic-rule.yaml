@@ -30,6 +30,7 @@ tactics:
 relevantTechniques:
   - "T1110"
 
+
 requiredDataConnectors:
   - connectorId: "AzureActiveDirectory"
     dataTypes:
