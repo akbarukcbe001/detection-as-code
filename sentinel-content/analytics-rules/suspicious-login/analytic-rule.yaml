@@ -1,0 +1,28 @@
+
+id: "c8f3a712-5d49-4e26-8b31-7a2d9f6e4c50"
+name: "WIPRO - Suspicious Login Activity"
+description: >
+  Detects successful sign-ins from IP addresses associated with
+  repeated failed sign-in attempts against the same account.
+  This may indicate a successful compromise following password guessing.
+severity: "High"
+kind: "Scheduled"
+status: "Available"
+version: "1.0.0"
+queryFile: "query.kql"
+queryFrequency: "5m"
+queryPeriod: "1h"
+triggerOperator: "gt"
+triggerThreshold: 0
+tactics:
+  - "InitialAccess"
+  - "CredentialAccess"
+relevantTechniques:
+  - "T1078"
+requiredDataConnectors:
+  - connectorId: "AzureActiveDirectory"
+    dataTypes:
+      - "SigninLogs"
+entityMappings: []
+eventGroupingSettings:
+  aggregationKind: "AlertPerResult"

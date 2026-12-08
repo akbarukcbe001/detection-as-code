@@ -1,0 +1,31 @@
+
+// WIPRO MDR - Suspicious Login Activity
+// Data source: Microsoft Entra ID Sign-in Logs
+// Detects a successful sign-in from an IP associated with
+// repeated failed sign-in attempts against the same account.
+
+let FailedAttempts =
+    SigninLogs
+    | where TimeGenerated >= ago(1h)
+    | where tostring(ResultType) != "0"
+    | where isnotempty(UserPrincipalName)
+    | where isnotempty(IPAddress)
+    | summarize FailedCount = count()
+        by UserPrincipalName, IPAddress
+    | where FailedCount >= 5;
+SigninLogs
+| where TimeGenerated >= ago(1h)
+| where tostring(ResultType) == "0"
+| where isnotempty(UserPrincipalName)
+| where isnotempty(IPAddress)
+| join kind=inner FailedAttempts
+    on UserPrincipalName, IPAddress
+| project
+    TimeGenerated,
+    Account = UserPrincipalName,
+    IPAddress,
+    AppDisplayName,
+    FailedCount,
+    ResultType,
+    ResultDescription
+| order by TimeGenerated desc

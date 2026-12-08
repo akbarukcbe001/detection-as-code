@@ -1,0 +1,24 @@
+
+id: "b7e2c941-6a83-4d15-9f20-3c8a7e5b1d64"
+name: "WIPRO - Azure RBAC Privilege Assignment"
+description: >
+  Detects Azure RBAC role assignment creation or modification
+  through Azure Activity Logs. Unexpected assignment of privileged
+  roles may indicate privilege escalation.
+severity: "High"
+kind: "Scheduled"
+status: "Available"
+version: "1.0.0"
+queryFile: "query.kql"
+queryFrequency: "5m"
+queryPeriod: "1h"
+triggerOperator: "gt"
+triggerThreshold: 0
+tactics:
+  - "PrivilegeEscalation"
+relevantTechniques:
+  - "T1098"
+requiredDataConnectors: []
+entityMappings: []
+eventGroupingSettings:
+  aggregationKind: "AlertPerResult"

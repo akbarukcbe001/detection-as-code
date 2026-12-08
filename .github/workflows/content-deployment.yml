@@ -12,6 +12,25 @@ on:
           - account-a
           - account-b
 
+      analytics_rule:
+        description: Select analytics rule(s) to deploy
+        required: true
+        type: choice
+        options:
+          - all
+          - brute-force-detection
+          - privilege-escalation
+          - suspicious-login
+
+      operation:
+        description: Select deployment operation
+        required: true
+        type: choice
+        options:
+          - preflight
+          - deploy
+        default: preflight
+
       resource_group_name:
         description: Existing Sentinel resource group
         required: true
@@ -80,32 +99,59 @@ jobs:
             --configuration Release \
             -- sentinel-content/analytics-rules
 
+      - name: Select analytics rules
+        shell: pwsh
+        env:
+          ANALYTICS_RULE: ${{ inputs.analytics_rule }}
+        run: |
+          ./scripts/select-content.ps1 `
+            -ManifestPath "deployment/deployment-manifest.yml" `
+            -OutputPath "deployment/selected-manifest.yml" `
+            -AnalyticsRule $env:ANALYTICS_RULE
+
       - name: Generate Sentinel deployment payloads
         shell: pwsh
         run: |
+          Remove-Item "deployment/output" -Recurse -Force -ErrorAction SilentlyContinue
+
           ./scripts/deploy-content.ps1 `
+            -ManifestPath "deployment/selected-manifest.yml" `
             -ResourceGroupName $env:RESOURCE_GROUP_NAME `
             -WorkspaceName $env:WORKSPACE_NAME
+
+      - name: Copy selected manifest into deployment artifact
+        shell: pwsh
+        run: |
+          Copy-Item `
+            "deployment/selected-manifest.yml" `
+            "deployment/output/selected-manifest.yml"
+
+      - name: Copy selected manifest into deployment artifact
+        shell: pwsh
+        run: |
+          Copy-Item `
+            "deployment/selected-manifest.yml" `
+            "deployment/output/selected-manifest.yml"
 
       - name: Upload deployment payload artifact
         uses: actions/upload-artifact@v4
         with:
           name: sentinel-deployment-payload
-          path: deployment/output/*.json
+          path: deployment/output/*
           if-no-files-found: error
           retention-days: 7
 
   # ============================================================
-  # JOB 2: APPROVAL-GATED AZURE DEPLOYMENT
+  # JOB 2: AZURE PREFLIGHT AND APPROVAL-GATED DEPLOYMENT
   # ============================================================
 
   deploy-to-sentinel:
-    name: Deploy Approved Detection Content
+    name: Execute Selected Detection Operation
     runs-on: ubuntu-latest
     needs: validate-and-package
 
     environment:
-      name: dev-${{ inputs.azure_account }}
+      name: ${{ inputs.operation == 'preflight' && format('preflight-{0}', inputs.azure_account) || format('dev-{0}', inputs.azure_account) }}
 
     permissions:
       contents: read
@@ -154,20 +200,96 @@ jobs:
 
           echo "[PASS] Azure OIDC authentication verified."
 
+
       - name: Verify deployment artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -n "$(find deployment/output -maxdepth 1 -name '*.json' -print -quit)"
-
-          echo "[PASS] Deployment payload artifact found."
-          ls -lh deployment/output/
-
-      - name: Deploy detection content to Sentinel
         shell: pwsh
         run: |
-          ./scripts/deploy-content.ps1 `
-            -ResourceGroupName $env:RESOURCE_GROUP_NAME `
-            -WorkspaceName $env:WORKSPACE_NAME `
-            -Deploy
+          $ErrorActionPreference = "Stop"
+
+          $manifestPath = "deployment/output/selected-manifest.yml"
+          $payloadDirectory = "deployment/output"
+
+          if (-not (Test-Path $manifestPath)) {
+              throw "Selected manifest artifact not found."
+          }
+
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Yaml
+
+          $expectedIds = @(
+              $manifest.content.analytics_rules |
+              Where-Object { $_.enabled -eq $true } |
+              ForEach-Object { $_.id.ToLowerInvariant() }
+          )
+
+          $payloadFiles = @(
+              Get-ChildItem -Path $payloadDirectory -Filter "*.json" -File
+          )
+
+          if ($payloadFiles.Count -ne $expectedIds.Count) {
+              throw "Payload count does not match selected analytics rule count."
+          }
+
+          $actualIds = @(
+              $payloadFiles | ForEach-Object {
+                  [System.IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
+              }
+          )
+
+          $missingIds = @($expectedIds | Where-Object { $_ -notin $actualIds })
+          $unexpectedIds = @($actualIds | Where-Object { $_ -notin $expectedIds })
+
+          if ($missingIds.Count -gt 0) {
+              throw "Missing payloads for rule IDs: $($missingIds -join ', ')"
+          }
+
+          if ($unexpectedIds.Count -gt 0) {
+              throw "Unexpected payloads for rule IDs: $($unexpectedIds -join ', ')"
+          }
+
+          foreach ($file in $payloadFiles) {
+              $payload = Get-Content $file.FullName -Raw | ConvertFrom-Json
+
+              if (-not $payload.properties.displayName) {
+                  throw "Payload has no displayName: $($file.Name)"
+              }
+
+              if (-not $payload.properties.query) {
+                  throw "Payload has no query: $($file.Name)"
+              }
+          }
+
+          Write-Host "[PASS] Selected manifest found."
+          Write-Host "[PASS] Payload count matches selected rule count."
+          Write-Host "[PASS] All payload IDs match the selected manifest."
+          Write-Host "[PASS] Payload structure verified."
+
+          Get-ChildItem $payloadDirectory -File |
+              Select-Object Name, Length
+
+
+      - name: Execute selected operation
+        shell: pwsh
+        env:
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          if ($env:OPERATION -eq "preflight") {
+            Write-Host "[INFO] Running Azure OIDC preflight. No Sentinel rules will be modified."
+
+            ./scripts/deploy-content.ps1 `
+              -ManifestPath "deployment/output/selected-manifest.yml" `
+              -ResourceGroupName $env:RESOURCE_GROUP_NAME `
+              -WorkspaceName $env:WORKSPACE_NAME `
+              -Preflight
+          }
+          elseif ($env:OPERATION -eq "deploy") {
+            Write-Host "[INFO] Running approval-gated Sentinel deployment."
+
+            ./scripts/deploy-content.ps1 `
+              -ManifestPath "deployment/output/selected-manifest.yml" `
+              -ResourceGroupName $env:RESOURCE_GROUP_NAME `
+              -WorkspaceName $env:WORKSPACE_NAME `
+              -Deploy
+          }
+          else {
+            throw "Unsupported operation: $env:OPERATION"
+          }

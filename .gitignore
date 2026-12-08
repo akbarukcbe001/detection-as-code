@@ -11,5 +11,12 @@ venv/
 .vscode/
 .idea/
 
+# .NET build artifacts
+**/bin/
+**/obj/
+
 # Generated Sentinel deployment payloads
 deployment/output/
+
+# Generated Sentinel deployment files
+deployment/selected-manifest.yml

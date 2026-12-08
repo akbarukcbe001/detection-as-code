@@ -11,10 +11,18 @@ param(
     [string]$ApiVersion = "2024-03-01",
 
     # Deployment is disabled unless explicitly requested.
-    [switch]$Deploy
+    [switch]$Deploy,
+
+    # Preflight verifies Azure connectivity without modifying Sentinel.
+    [switch]$Preflight
 )
 
 $ErrorActionPreference = "Stop"
+
+# Prevent conflicting execution modes.
+if ($Preflight -and $Deploy) {
+    throw "Invalid execution mode: -Preflight and -Deploy cannot be used together."
+}
 
 # Resolve all repository paths independently of the caller's working directory.
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
@@ -335,7 +343,7 @@ if ($DeploymentPayloads.Count -eq 0) {
 # DRY-RUN MODE (DEFAULT)
 # ============================================================
 
-if (-not $Deploy) {
+if (-not $Deploy -and -not $Preflight) {
     Write-Host ""
     Write-Host "============================================"
     Write-Host "DRY-RUN MODE"
@@ -436,6 +444,27 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-ValidationPass "Microsoft Sentinel onboarding verified."
+
+# ============================================================
+# PREFLIGHT MODE — NO SENTINEL RESOURCE MODIFICATIONS
+# ============================================================
+
+if ($Preflight) {
+    Write-Host ""
+    Write-Host "============================================"
+    Write-Host "PREFLIGHT SUCCESSFUL"
+    Write-Host "============================================"
+    Write-ValidationPass "Azure authentication and access checks verified."
+    Write-ValidationPass "Tenant and subscription verified."
+    Write-ValidationPass "Log Analytics workspace verified."
+    Write-ValidationPass "Microsoft Sentinel onboarding verified."
+
+    Write-Host ""
+    Write-Host "[INFO] Preflight mode completed."
+    Write-Host "[INFO] No analytics rules were created or modified."
+
+    return
+}
 
 # ------------------------------------------------------------
 # Deploy and verify only the approved analytics rules.

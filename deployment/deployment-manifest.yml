@@ -8,6 +8,14 @@ content:
       path: "sentinel-content/analytics-rules/brute-force-detection"
       enabled: true
 
+    - id: "b7e2c941-6a83-4d15-9f20-3c8a7e5b1d64"
+      path: "sentinel-content/analytics-rules/privilege-escalation"
+      enabled: true
+
+    - id: "c8f3a712-5d49-4e26-8b31-7a2d9f6e4c50"
+      path: "sentinel-content/analytics-rules/suspicious-login"
+      enabled: true
+
   hunting_queries: []
   parsers: []
   automation_rules: []

@@ -1,0 +1,26 @@
+// WIPRO MDR - Azure RBAC Privilege Assignment Detection
+// Data source: Azure Activity Log
+// Detects successful Azure RBAC role assignment writes.
+
+AzureActivity
+| where TimeGenerated >= ago(1h)
+| where OperationNameValue =~ "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE"
+| where ActivityStatusValue =~ "Success"
+| extend
+    InitiatedBy = Caller,
+    AssignmentScope = _ResourceId,
+    AssignmentDetails = parse_json(Properties)
+| extend
+    AssignedRole = tostring(AssignmentDetails.requestbody.Properties.RoleDefinitionId),
+    AssignedPrincipal = tostring(AssignmentDetails.requestbody.Properties.PrincipalId)
+| project
+    TimeGenerated,
+    OperationNameValue,
+    ActivityStatusValue,
+    InitiatedBy,
+    AssignedPrincipal,
+    AssignedRole,
+    AssignmentScope,
+    AssignmentDetails,
+    CorrelationId
+| order by TimeGenerated desc
