@@ -11,6 +11,7 @@ on:
         options:
           - account-a
           - account-b
+          - account-c
 
       analytics_rule:
         description: Select analytics rule(s) to deploy
