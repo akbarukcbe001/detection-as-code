@@ -23,6 +23,14 @@ requiredDataConnectors:
   - connectorId: "AzureActiveDirectory"
     dataTypes:
       - "SigninLogs"
-entityMappings: []
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: Account
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IPAddress
 eventGroupingSettings:
   aggregationKind: "AlertPerResult"
