@@ -1,0 +1,9 @@
+SigninLogs
+| where TimeGenerated >= ago(1h)
+| where ResultType != "0"
+| summarize
+    FailedAttempts = count(),
+    TargetUsers = dcount(UserPrincipalName),
+    UserList = make_set(UserPrincipalName, 10)
+    by IPAddress, bin(TimeGenerated, 15m)
+| where FailedAttempts >= 10

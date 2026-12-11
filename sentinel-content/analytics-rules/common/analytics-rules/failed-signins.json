@@ -1,0 +1,40 @@
+{
+  "ruleId": "11111111-1111-4111-8111-111111111111",
+  "kind": "Scheduled",
+  "properties": {
+    "displayName": "MDR - Multiple Failed Sign-ins from Same IP",
+    "description": "Detects repeated failed sign-in attempts originating from the same IP address within a defined time window.",
+    "severity": "Medium",
+    "enabled": true,
+    "queryFrequency": "PT15M",
+    "queryPeriod": "PT1H",
+    "triggerOperator": "GreaterThan",
+    "triggerThreshold": 0,
+    "suppressionDuration": "PT1H",
+    "suppressionEnabled": true,
+    "tactics": [
+      "CredentialAccess"
+    ],
+    "techniques": [
+      "T1110"
+    ],
+    "incidentConfiguration": {
+      "createIncident": true,
+      "groupingConfiguration": {
+        "enabled": false,
+        "reopenClosedIncident": false,
+        "lookbackDuration": "PT5H",
+        "matchingMethod": "AllEntities",
+        "groupByEntities": [],
+        "groupByAlertDetails": [],
+        "groupByCustomDetails": []
+      }
+    },
+    "eventGroupingSettings": {
+      "aggregationKind": "SingleAlert"
+    },
+    "alertDetailsOverride": {
+      "alertDisplayNameFormat": "Multiple failed sign-ins from {{IPAddress}}"
+    }
+  }
+}

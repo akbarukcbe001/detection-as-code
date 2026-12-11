@@ -9,20 +9,47 @@ on:
         required: true
         type: choice
         options:
-          - account-a
-          - account-b
-          - account-c
-          - account-d
+          - account-1
+          - account-2
+          - account-3
+          - account-4
+          - account-5
+          - account-6
+          - account-7
+          - account-8
+          - account-9
+          - account-10
+          - account-11
+          - account-12
 
-      analytics_rule:
-        description: Select analytics rule(s) to deploy
+      scope:
+        description: Select content scope
         required: true
         type: choice
         options:
-          - all
-          - brute-force-detection
-          - privilege-escalation
-          - suspicious-login
+          - common
+          - industry
+          - customer
+          - standalone
+
+      industry:
+        description: Industry name (required for industry scope)
+        required: false
+        type: string
+        default: ""
+
+      customer:
+        description: Customer name (required for customer scope)
+        required: false
+        type: string
+        default: ""
+
+      rule:
+        description: Optional exact analytics rule name
+        required: false
+        type: string
+        default: ""
+
 
       operation:
         description: Select deployment operation
@@ -101,15 +128,61 @@ jobs:
             --configuration Release \
             -- sentinel-content/analytics-rules
 
+
       - name: Select analytics rules
         shell: pwsh
         env:
-          ANALYTICS_RULE: ${{ inputs.analytics_rule }}
+          CONTENT_SCOPE: ${{ inputs.scope }}
+          INDUSTRY: ${{ inputs.industry }}
+          CUSTOMER: ${{ inputs.customer }}
+          RULE: ${{ inputs.rule }}
         run: |
-          ./scripts/select-content.ps1 `
-            -ManifestPath "deployment/deployment-manifest.yml" `
-            -OutputPath "deployment/selected-manifest.yml" `
-            -AnalyticsRule $env:ANALYTICS_RULE
+          $ErrorActionPreference = "Stop"
+
+          $selectorArgs = @{
+            ManifestPath = "deployment/deployment-manifest.yml"
+            OutputPath   = "deployment/selected-manifest.yml"
+            Scope        = $env:CONTENT_SCOPE
+          }
+
+          switch ($env:CONTENT_SCOPE) {
+            "industry" {
+              if ([string]::IsNullOrWhiteSpace($env:INDUSTRY)) {
+                throw "Industry is required when scope is industry."
+              }
+
+              $selectorArgs.Industry = $env:INDUSTRY
+            }
+
+            "customer" {
+              if ([string]::IsNullOrWhiteSpace($env:CUSTOMER)) {
+                throw "Customer is required when scope is customer."
+              }
+
+              $selectorArgs.Customer = $env:CUSTOMER
+            }
+          }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:RULE)) {
+            $selectorArgs.Rule = $env:RULE
+          }
+
+          Write-Host "[INFO] Selected scope: $($env:CONTENT_SCOPE)"
+
+          if ($selectorArgs.ContainsKey("Industry")) {
+            Write-Host "[INFO] Industry: $($selectorArgs.Industry)"
+          }
+
+          if ($selectorArgs.ContainsKey("Customer")) {
+            Write-Host "[INFO] Customer: $($selectorArgs.Customer)"
+          }
+
+          if ($selectorArgs.ContainsKey("Rule")) {
+            Write-Host "[INFO] Rule: $($selectorArgs.Rule)"
+          }
+
+          ./scripts/select-content.ps1 @selectorArgs
+
 
       - name: Generate Sentinel deployment payloads
         shell: pwsh
@@ -121,19 +194,76 @@ jobs:
             -ResourceGroupName $env:RESOURCE_GROUP_NAME `
             -WorkspaceName $env:WORKSPACE_NAME
 
-      - name: Copy selected manifest into deployment artifact
-        shell: pwsh
-        run: |
-          Copy-Item `
-            "deployment/selected-manifest.yml" `
-            "deployment/output/selected-manifest.yml"
 
-      - name: Copy selected manifest into deployment artifact
+      - name: Package and generate artifact integrity manifest
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+
+          $outputDirectory = "deployment/output"
+          $selectedManifest = "deployment/selected-manifest.yml"
+
+          if (-not (Test-Path $selectedManifest)) {
+            throw "Selected manifest is missing."
+          }
+
+          if (-not (Test-Path $outputDirectory)) {
+            throw "Payload output directory is missing."
+          }
+
           Copy-Item `
-            "deployment/selected-manifest.yml" `
-            "deployment/output/selected-manifest.yml"
+            -LiteralPath $selectedManifest `
+            -Destination "$outputDirectory/selected-manifest.yml" `
+            -Force
+
+          $payloadFiles = @(
+            Get-ChildItem -LiteralPath $outputDirectory -Filter "*.json" -File
+          )
+
+          if ($payloadFiles.Count -eq 0) {
+            throw "No deployment payloads found."
+          }
+
+          $filesToHash = @(
+            $payloadFiles
+            Get-Item "$outputDirectory/selected-manifest.yml"
+          )
+
+          $integrityEntries = @(
+            foreach ($file in $filesToHash) {
+              $hash = Get-FileHash `
+                -LiteralPath $file.FullName `
+                -Algorithm SHA256
+
+              [PSCustomObject]@{
+                file   = $file.Name
+                sha256 = $hash.Hash.ToLowerInvariant()
+                size   = $file.Length
+              }
+            }
+          )
+
+          $integrityManifest = [PSCustomObject]@{
+            algorithm = "SHA256"
+            fileCount = $integrityEntries.Count
+            files     = $integrityEntries
+          }
+
+          $integrityManifest |
+            ConvertTo-Json -Depth 5 |
+            Set-Content `
+              -LiteralPath "$outputDirectory/artifact-integrity.json" `
+              -Encoding utf8
+
+          Write-Host "[PASS] Selected manifest packaged."
+          Write-Host "[PASS] Payload count: $($payloadFiles.Count)"
+          Write-Host "[PASS] SHA-256 hashes generated."
+          Write-Host "[PASS] Artifact integrity manifest created."
+
+          Get-ChildItem $outputDirectory -File |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
 
       - name: Upload deployment payload artifact
         uses: actions/upload-artifact@v4
@@ -182,6 +312,260 @@ jobs:
           Install-Module powershell-yaml -Scope CurrentUser -Force
           Import-Module powershell-yaml -ErrorAction Stop
 
+      - name: Verify deployment artifact SHA-256 integrity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $directory = "deployment/output"
+          $root = (Resolve-Path $directory).Path
+          $integrityPath = Join-Path $root "artifact-integrity.json"
+
+          if (-not (Test-Path -LiteralPath $integrityPath -PathType Leaf)) {
+            throw "Artifact integrity manifest is missing."
+          }
+
+          $integrity = Get-Content $integrityPath -Raw | ConvertFrom-Json
+
+          if ($integrity.algorithm -ne "SHA256") {
+            throw "Unsupported integrity algorithm."
+          }
+
+          $expectedFiles = @($integrity.files)
+
+          if ($expectedFiles.Count -eq 0) {
+            throw "Integrity manifest contains no file entries."
+          }
+
+          if ($integrity.fileCount -ne $expectedFiles.Count) {
+            throw "Integrity manifest file count is inconsistent."
+          }
+
+          $allowedNames = @(
+            '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.json$',
+            '^selected-manifest\.yml$'
+          )
+
+          $seenNames = @{}
+
+          foreach ($entry in $expectedFiles) {
+            if ([string]::IsNullOrWhiteSpace($entry.file)) {
+              throw "Integrity manifest contains an empty filename."
+            }
+
+            if ($entry.file -notmatch '^[^/\\]+$') {
+              throw "Invalid artifact filename or path: $($entry.file)"
+            }
+
+            if (-not ($allowedNames | Where-Object { $entry.file -cmatch $_ })) {
+              throw "Unexpected artifact filename: $($entry.file)"
+            }
+
+            if ($seenNames.ContainsKey($entry.file.ToLowerInvariant())) {
+              throw "Duplicate artifact entry: $($entry.file)"
+            }
+
+            $seenNames[$entry.file.ToLowerInvariant()] = $true
+
+            if ($entry.size -lt 0 -or $entry.size -isnot [long] -and $entry.size -isnot [int]) {
+              throw "Invalid file size in integrity manifest: $($entry.file)"
+            }
+
+            if ($entry.sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+              throw "Invalid SHA-256 value: $($entry.file)"
+            }
+          }
+
+          if (-not $seenNames.ContainsKey("selected-manifest.yml")) {
+            throw "Selected manifest is not included in integrity verification."
+          }
+
+          if ($seenNames.Count -lt 2) {
+            throw "Integrity manifest must contain at least one rule payload."
+          }
+
+          $actualFiles = @(
+            Get-ChildItem -LiteralPath $root -File
+          )
+
+          $expectedNames = @($seenNames.Keys)
+
+          if ($actualFiles.Count -ne $expectedNames.Count + 1) {
+            throw "Unexpected or missing files in deployment output directory."
+          }
+
+          foreach ($file in $actualFiles) {
+            if ($file.Name -eq "artifact-integrity.json") {
+              continue
+            }
+
+            if (-not $seenNames.ContainsKey($file.Name.ToLowerInvariant())) {
+              throw "Unlisted artifact file found: $($file.Name)"
+            }
+          }
+
+          foreach ($entry in $expectedFiles) {
+            $filePath = Join-Path $root $entry.file
+
+            if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
+              throw "Expected artifact file is missing: $($entry.file)"
+            }
+
+            $file = Get-Item -LiteralPath $filePath
+
+            if ($file.Length -ne $entry.size) {
+              throw "File size mismatch: $($entry.file)"
+            }
+
+            $actualHash = (
+              Get-FileHash -LiteralPath $filePath -Algorithm SHA256
+            ).Hash.ToLowerInvariant()
+
+            if ($actualHash -ne $entry.sha256.ToLowerInvariant()) {
+              throw "SHA-256 verification failed: $($entry.file)"
+            }
+
+            Write-Host "[PASS] Integrity verified: $($entry.file)"
+          }
+
+          Write-Host "[PASS] All deployment artifacts passed strict integrity verification."
+
+      - name: Verify deployment artifact
+        shell: pwsh
+        env:
+          CONTENT_SCOPE: ${{ inputs.scope }}
+          INDUSTRY: ${{ inputs.industry }}
+          CUSTOMER: ${{ inputs.customer }}
+          RULE: ${{ inputs.rule }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $manifestPath = "deployment/output/selected-manifest.yml"
+          $payloadDirectory = "deployment/output"
+
+          if (-not (Test-Path $manifestPath)) {
+            throw "Selected manifest artifact not found."
+          }
+
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Yaml
+          $analytics = $manifest.content.analytics_rules
+
+          if ($manifest.version -ne 2) {
+            throw "Unsupported manifest version."
+          }
+
+          switch ($env:CONTENT_SCOPE) {
+            "common" {
+              $selectedRules = @($analytics.common)
+            }
+
+            "standalone" {
+              $selectedRules = @($analytics.standalone)
+            }
+
+            "industry" {
+              if (-not $analytics.industries.ContainsKey($env:INDUSTRY)) {
+                throw "Industry not found in manifest: $env:INDUSTRY"
+              }
+
+              $selectedRules = @($analytics.industries[$env:INDUSTRY])
+            }
+
+            "customer" {
+              if (-not $analytics.customers.ContainsKey($env:CUSTOMER)) {
+                throw "Customer not found in manifest: $env:CUSTOMER"
+              }
+
+              $selectedRules = @($analytics.customers[$env:CUSTOMER])
+            }
+
+            default {
+              throw "Unsupported content scope: $env:CONTENT_SCOPE"
+            }
+          }
+
+          $expectedRules = @(
+            $selectedRules | Where-Object { $_.enabled -eq $true }
+          )
+
+          if (-not [string]::IsNullOrWhiteSpace($env:RULE)) {
+            $expectedRules = @(
+              $expectedRules | Where-Object {
+                $_.name -ceq $env:RULE
+              }
+            )
+
+            if ($expectedRules.Count -eq 0) {
+              throw "Selected rule '$env:RULE' was not found in the selected scope."
+            }
+          }
+
+          if ($expectedRules.Count -eq 0) {
+            throw "No enabled rules found in selected scope."
+          }
+
+          $expectedIds = @(
+            $expectedRules | ForEach-Object {
+              $_.id.ToLowerInvariant()
+            }
+          )
+
+          if (($expectedIds | Select-Object -Unique).Count -ne $expectedIds.Count) {
+            throw "Duplicate rule IDs found in selected manifest."
+          }
+
+          $payloadFiles = @(
+            Get-ChildItem -Path $payloadDirectory -Filter "*.json" -File |
+            Where-Object { $_.Name -ne "artifact-integrity.json" }
+          )
+
+          if ($payloadFiles.Count -ne $expectedIds.Count) {
+            throw "Payload count does not match selected analytics rule count."
+          }
+
+          $actualIds = @(
+            $payloadFiles | ForEach-Object {
+              [System.IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
+            }
+          )
+
+          $missingIds = @($expectedIds | Where-Object { $_ -notin $actualIds })
+          $unexpectedIds = @($actualIds | Where-Object { $_ -notin $expectedIds })
+
+          if ($missingIds.Count -gt 0) {
+            throw "Missing payloads: $($missingIds -join ', ')"
+          }
+
+          if ($unexpectedIds.Count -gt 0) {
+            throw "Unexpected payloads: $($unexpectedIds -join ', ')"
+          }
+
+          foreach ($file in $payloadFiles) {
+            $payload = Get-Content $file.FullName -Raw | ConvertFrom-Json
+
+            if ($payload.kind -ne "Scheduled") {
+              throw "Unexpected payload kind: $($file.Name)"
+            }
+
+            if ([string]::IsNullOrWhiteSpace($payload.properties.displayName)) {
+              throw "Payload has no displayName: $($file.Name)"
+            }
+
+            if ([string]::IsNullOrWhiteSpace($payload.properties.query)) {
+              throw "Payload has no query: $($file.Name)"
+            }
+          }
+
+          Write-Host "[PASS] Version 2 manifest verified."
+          Write-Host "[PASS] Selected scope: $env:CONTENT_SCOPE"
+          Write-Host "[PASS] Payload count matches selected rules."
+          Write-Host "[PASS] All payload IDs match the selected manifest."
+          Write-Host "[PASS] Payload structure verified."
+
+          Get-ChildItem $payloadDirectory -File |
+            Select-Object Name, Length
+
+
       - name: Azure Login using OIDC
         uses: azure/login@v2
         with:
@@ -201,73 +585,6 @@ jobs:
           [[ "$ACTUAL_SUBSCRIPTION" == "$AZURE_SUBSCRIPTION_ID" ]]
 
           echo "[PASS] Azure OIDC authentication verified."
-
-
-      - name: Verify deployment artifact
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-
-          $manifestPath = "deployment/output/selected-manifest.yml"
-          $payloadDirectory = "deployment/output"
-
-          if (-not (Test-Path $manifestPath)) {
-              throw "Selected manifest artifact not found."
-          }
-
-          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Yaml
-
-          $expectedIds = @(
-              $manifest.content.analytics_rules |
-              Where-Object { $_.enabled -eq $true } |
-              ForEach-Object { $_.id.ToLowerInvariant() }
-          )
-
-          $payloadFiles = @(
-              Get-ChildItem -Path $payloadDirectory -Filter "*.json" -File
-          )
-
-          if ($payloadFiles.Count -ne $expectedIds.Count) {
-              throw "Payload count does not match selected analytics rule count."
-          }
-
-          $actualIds = @(
-              $payloadFiles | ForEach-Object {
-                  [System.IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
-              }
-          )
-
-          $missingIds = @($expectedIds | Where-Object { $_ -notin $actualIds })
-          $unexpectedIds = @($actualIds | Where-Object { $_ -notin $expectedIds })
-
-          if ($missingIds.Count -gt 0) {
-              throw "Missing payloads for rule IDs: $($missingIds -join ', ')"
-          }
-
-          if ($unexpectedIds.Count -gt 0) {
-              throw "Unexpected payloads for rule IDs: $($unexpectedIds -join ', ')"
-          }
-
-          foreach ($file in $payloadFiles) {
-              $payload = Get-Content $file.FullName -Raw | ConvertFrom-Json
-
-              if (-not $payload.properties.displayName) {
-                  throw "Payload has no displayName: $($file.Name)"
-              }
-
-              if (-not $payload.properties.query) {
-                  throw "Payload has no query: $($file.Name)"
-              }
-          }
-
-          Write-Host "[PASS] Selected manifest found."
-          Write-Host "[PASS] Payload count matches selected rule count."
-          Write-Host "[PASS] All payload IDs match the selected manifest."
-          Write-Host "[PASS] Payload structure verified."
-
-          Get-ChildItem $payloadDirectory -File |
-              Select-Object Name, Length
-
 
       - name: Execute selected operation
         shell: pwsh
