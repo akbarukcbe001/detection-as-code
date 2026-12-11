@@ -1,23 +1,97 @@
 
-# Central manifest for Sentinel content deployment.
-version: 1
+# Central manifest for Microsoft Sentinel content deployment.
+version: 2
 
 content:
   analytics_rules:
-    - id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
-      path: "sentinel-content/analytics-rules/brute-force-detection"
-      enabled: true
 
-    - id: "b7e2c941-6a83-4d15-9f20-3c8a7e5b1d64"
-      path: "sentinel-content/analytics-rules/privilege-escalation"
-      enabled: true
+    # Reusable baseline rules for all customers.
+    common:
+      - id: "11111111-1111-4111-8111-111111111111"
+        name: "failed-signins"
+        definition: "sentinel-content/analytics-rules/common/analytics-rules/failed-signins.json"
+        query: "sentinel-content/analytics-rules/common/queries/failed-signins.kql"
+        enabled: true
 
-    - id: "c8f3a712-5d49-4e26-8b31-7a2d9f6e4c50"
-      path: "sentinel-content/analytics-rules/suspicious-login"
-      enabled: true
+      - id: "22222222-2222-4222-8222-222222222222"
+        name: "resource-deletion"
+        definition: "sentinel-content/analytics-rules/common/analytics-rules/resource-deletion.json"
+        query: "sentinel-content/analytics-rules/common/queries/resource-deletion.kql"
+        enabled: true
 
-  hunting_queries: []
-  parsers: []
-  automation_rules: []
-  playbooks: []
-  workbooks: []
+    # Industry-specific content.
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+
+    # Customer-specific content.
+    customers:
+      WIPRO: []
+
+    # Independently deployable analytics rules.
+    standalone:
+      - id: "6a5c7f20-8d31-4b92-a6e1-93f7c8b2d401"
+        name: "WIPRO - Multiple Failed Sign-ins from Same IP"
+        path: "sentinel-content/analytics-rules/brute-force-detection"
+        enabled: true
+
+      - id: "b7e2c941-6a83-4d15-9f20-3c8a7e5b1d64"
+        name: "WIPRO - Azure RBAC Privilege Assignment"
+        path: "sentinel-content/analytics-rules/privilege-escalation"
+        enabled: true
+
+      - id: "c8f3a712-5d49-4e26-8b31-7a2d9f6e4c50"
+        name: "WIPRO - Suspicious Login Activity"
+        path: "sentinel-content/analytics-rules/suspicious-login"
+        enabled: true
+
+  hunting_queries:
+    common: []
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+    customers:
+      WIPRO: []
+    standalone: []
+
+  parsers:
+    common: []
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+    customers:
+      WIPRO: []
+    standalone: []
+
+  automation_rules:
+    common: []
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+    customers:
+      WIPRO: []
+    standalone: []
+
+  playbooks:
+    common: []
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+    customers:
+      WIPRO: []
+    standalone: []
+
+  workbooks:
+    common: []
+    industries:
+      BFSI: []
+      Healthcare: []
+      Telecom: []
+    customers:
+      WIPRO: []
+    standalone: []

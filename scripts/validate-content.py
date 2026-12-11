@@ -43,6 +43,10 @@ ANALYTICS_RULES_DIR = (
     ROOT_DIR / "sentinel-content" / "analytics-rules"
 )
 
+MANIFEST_FILE = (
+    ROOT_DIR / "deployment" / "deployment-manifest.yml"
+)
+
 SCHEMA_FILE = (
     ROOT_DIR / "deployment" / "schemas" / "analytics-rule.schema.json"
 )
@@ -99,6 +103,8 @@ PLACEHOLDER_VALUES = {
 TOTAL_PACKAGES = 0
 ERRORS = 0
 WARNINGS = 0
+
+TOTAL_JSON_RULES = 0
 
 # Duplicate detection registries
 RULE_IDS = defaultdict(list)
@@ -943,6 +949,446 @@ def validate_package(package_path, schema):
     # Validate README.
     validate_required_file(package_path, README_FILE)
 
+# ============================================================
+# VERSION 2 MANIFEST VALIDATION
+# ============================================================
+
+def load_and_validate_manifest_v2():
+    """
+    Load and validate the version 2 deployment manifest.
+    """
+
+    if not MANIFEST_FILE.is_file():
+        log_error(f"Deployment manifest not found: {MANIFEST_FILE}")
+        return None
+
+    try:
+        with MANIFEST_FILE.open("r", encoding="utf-8") as file:
+            manifest = yaml.safe_load(file)
+
+    except (yaml.YAMLError, OSError) as error:
+        log_error(f"Unable to load deployment manifest: {error}")
+        return None
+
+    if not isinstance(manifest, dict):
+        log_error("Deployment manifest must contain a YAML mapping.")
+        return None
+
+    if manifest.get("version") != 2:
+        log_error(
+            f"Unsupported deployment manifest version: "
+            f"{manifest.get('version')}. Expected version 2."
+        )
+        return None
+
+    content = manifest.get("content")
+
+    if not isinstance(content, dict):
+        log_error("Manifest content section is missing or invalid.")
+        return None
+
+    analytics = content.get("analytics_rules")
+
+    if not isinstance(analytics, dict):
+        log_error("Manifest analytics_rules section is missing or invalid.")
+        return None
+
+    required_scopes = [
+        "common",
+        "industries",
+        "customers",
+        "standalone"
+    ]
+
+    for scope in required_scopes:
+        if scope not in analytics:
+            log_error(f"Manifest analytics scope is missing: {scope}")
+            return None
+
+    if not isinstance(analytics["common"], list):
+        log_error("Manifest common scope must be a list.")
+        return None
+
+    if not isinstance(analytics["industries"], dict):
+        log_error("Manifest industries scope must be a mapping.")
+        return None
+
+    if not isinstance(analytics["customers"], dict):
+        log_error("Manifest customers scope must be a mapping.")
+        return None
+
+    if not isinstance(analytics["standalone"], list):
+        log_error("Manifest standalone scope must be a list.")
+        return None
+
+    log_pass("Version 2 deployment manifest structure validated")
+
+    return manifest
+
+
+
+# ============================================================
+# COMMON / INDUSTRY / CUSTOMER JSON + KQL VALIDATION
+# ============================================================
+
+def validate_json_kql_rule(rule, scope_name):
+    """
+    Validate one manifest-driven JSON analytics rule and its KQL file.
+    Register the rule in the existing duplicate-detection registries.
+    """
+    global TOTAL_JSON_RULES
+
+    global ERRORS
+
+    if not isinstance(rule, dict):
+        log_error(f"{scope_name}: Rule entry must be a mapping.")
+        return
+
+    rule_id = rule.get("id")
+    rule_name = rule.get("name")
+    definition = rule.get("definition")
+    query = rule.get("query")
+
+    manifest_enabled = rule.get("enabled")
+
+    if not isinstance(manifest_enabled, bool):
+        log_error(
+            f"{scope_name}/{rule_name}: "
+            "Manifest enabled must be a Boolean value."
+    )
+        return
+
+    # Validate manifest metadata.
+    if not isinstance(rule_id, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        rule_id
+    ):
+        log_error(f"{scope_name}: Invalid rule UUID: {rule_id}")
+        return
+
+    if not isinstance(rule_name, str) or not rule_name.strip():
+        log_error(f"{scope_name}: Rule name is missing.")
+        return
+
+    # Resolve paths safely within the repository.
+    resolved_paths = []
+
+    for relative_path in (definition, query):
+        if not isinstance(relative_path, str) or not relative_path.strip():
+            log_error(
+                f"{scope_name}/{rule_name}: Definition or query path is missing."
+            )
+            return
+
+        candidate = (ROOT_DIR / relative_path).resolve()
+
+        if not candidate.is_relative_to(ROOT_DIR.resolve()):
+            log_error(
+                f"{scope_name}/{rule_name}: File path escapes repository root."
+            )
+            return
+
+        if not candidate.is_file():
+            log_error(
+                f"{scope_name}/{rule_name}: File not found: {relative_path}"
+            )
+            return
+
+        resolved_paths.append(candidate)
+
+    definition_path, query_path = resolved_paths
+
+    # Parse JSON definition.
+    try:
+        with definition_path.open("r", encoding="utf-8") as file:
+            document = json.load(file)
+
+    except (json.JSONDecodeError, OSError) as error:
+        log_error(
+            f"{scope_name}/{rule_name}: Invalid JSON definition: {error}"
+        )
+        return
+
+    if not isinstance(document, dict):
+        log_error(f"{scope_name}/{rule_name}: JSON root must be an object.")
+        return
+
+    # Verify manifest ID against JSON ruleId.
+    if str(document.get("ruleId", "")).lower() != rule_id.lower():
+        log_error(
+            f"{scope_name}/{rule_name}: Manifest ID does not match "
+            "JSON ruleId."
+        )
+        return
+
+    if document.get("kind") != "Scheduled":
+        log_error(
+            f"{scope_name}/{rule_name}: Expected kind 'Scheduled'."
+        )
+        return
+
+    properties = document.get("properties")
+
+    if not isinstance(properties, dict):
+        log_error(
+            f"{scope_name}/{rule_name}: JSON properties section is missing."
+        )
+        return
+
+    if properties.get("enabled") is not manifest_enabled:
+        log_error(
+            f"{scope_name}/{rule_name}: Manifest enabled value "
+            "does not match JSON properties.enabled."
+        )
+        return
+
+    # Validate required Sentinel properties.
+    required_strings = [
+        "displayName",
+        "description",
+        "severity",
+        "queryFrequency",
+        "queryPeriod",
+        "triggerOperator"
+    ]
+
+    for field in required_strings:
+        value = properties.get(field)
+
+        if not isinstance(value, str) or not value.strip():
+            log_error(
+                f"{scope_name}/{rule_name}: Missing or invalid property '{field}'."
+            )
+            return
+
+    if properties["severity"] not in (
+        "Informational", "Low", "Medium", "High"
+    ):
+        log_error(
+            f"{scope_name}/{rule_name}: Invalid severity "
+            f"'{properties['severity']}'."
+        )
+        return
+
+    if not isinstance(properties.get("enabled"), bool):
+        log_error(
+            f"{scope_name}/{rule_name}: Property 'enabled' must be boolean."
+        )
+        return
+
+    if not isinstance(properties.get("triggerThreshold"), (int, float)):
+        log_error(
+            f"{scope_name}/{rule_name}: Invalid triggerThreshold."
+        )
+        return
+
+    for field in ("tactics", "techniques"):
+        value = properties.get(field)
+
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item.strip() for item in value
+        ):
+            log_error(
+                f"{scope_name}/{rule_name}: Property '{field}' "
+                "must be a list of non-empty strings."
+            )
+            return
+
+    if not isinstance(properties.get("incidentConfiguration"), dict):
+        log_error(
+            f"{scope_name}/{rule_name}: incidentConfiguration is missing."
+        )
+        return
+
+    # Validate KQL file.
+    try:
+        query_content = query_path.read_text(encoding="utf-8")
+
+    except OSError as error:
+        log_error(
+            f"{scope_name}/{rule_name}: Unable to read KQL file: {error}"
+        )
+        return
+
+    if not query_content.strip():
+        log_error(
+            f"{scope_name}/{rule_name}: KQL query is empty."
+        )
+        return
+
+    # Register in existing duplicate-detection registries.
+    registry_metadata = {
+        "id": rule_id,
+        "name": rule_name
+    }
+
+    register_rule_id(registry_metadata, definition_path)
+    register_rule_name(registry_metadata, definition_path)
+    register_query_hash(definition_path, query_path)
+
+    TOTAL_JSON_RULES += 1
+
+    log_pass(
+        f"{scope_name}/{rule_name}: JSON definition and KQL validated"
+    )
+
+
+def validate_manifest_json_scopes(manifest):
+    """
+    Validate common, industry and customer JSON/KQL rules.
+    Standalone YAML packages use the existing package validator.
+    """
+
+    analytics = manifest["content"]["analytics_rules"]
+
+    scopes = [
+        ("common", analytics["common"])
+    ]
+
+    for industry, rules in analytics["industries"].items():
+        scopes.append((f"industry/{industry}", rules))
+
+    for customer, rules in analytics["customers"].items():
+        scopes.append((f"customer/{customer}", rules))
+
+    for scope_name, rules in scopes:
+
+        if not isinstance(rules, list):
+            log_error(f"{scope_name}: Scope content must be a list.")
+            continue
+
+        for rule in rules:
+            validate_json_kql_rule(rule, scope_name)
+
+
+
+# ============================================================
+# STANDALONE MANIFEST CONSISTENCY
+# ============================================================
+
+def validate_manifest_standalone_rules(manifest):
+
+    """
+    Verify standalone manifest entries against existing YAML packages.
+    """
+    errors_before = ERRORS
+    analytics = manifest["content"]["analytics_rules"]
+    standalone_rules = analytics["standalone"]
+
+    if not isinstance(standalone_rules, list):
+        log_error("Standalone analytics rules must be a list.")
+        return
+
+    manifest_paths = set()
+    manifest_ids = set()
+
+    for rule in standalone_rules:
+
+        if not isinstance(rule, dict):
+            log_error("Standalone manifest entry must be a mapping.")
+            continue
+
+        rule_id = rule.get("id")
+        rule_name = rule.get("name")
+        relative_path = rule.get("path")
+
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (rule_id, rule_name, relative_path)
+        ):
+            log_error(
+                "Standalone manifest entry requires id, name and path."
+            )
+            continue
+
+        normalized_id = rule_id.strip().lower()
+
+        if normalized_id in manifest_ids:
+            log_error(
+                f"Duplicate standalone manifest ID: {rule_id}"
+            )
+            continue
+
+        manifest_ids.add(normalized_id)
+
+        package_path = (ROOT_DIR / relative_path).resolve()
+
+        if not package_path.is_relative_to(ROOT_DIR.resolve()):
+            log_error(
+                f"Standalone path escapes repository root: {relative_path}"
+            )
+            continue
+
+        if not package_path.is_dir():
+            log_error(
+                f"Standalone package directory not found: {relative_path}"
+            )
+            continue
+
+        normalized_path = package_path.relative_to(
+            ROOT_DIR.resolve()
+        ).as_posix()
+
+        if normalized_path in manifest_paths:
+            log_error(
+                f"Duplicate standalone package path: {relative_path}"
+            )
+            continue
+
+        manifest_paths.add(normalized_path)
+
+        metadata_path = package_path / METADATA_FILE
+
+        if not metadata_path.is_file():
+            log_error(
+                f"{relative_path}: Missing {METADATA_FILE}"
+            )
+            continue
+
+        metadata = load_yaml_file(metadata_path)
+
+        if not isinstance(metadata, dict):
+            log_error(
+                f"{relative_path}: Unable to load valid YAML metadata."
+            )
+            continue
+
+        if str(metadata.get("id", "")).lower() != normalized_id:
+            log_error(
+                f"{relative_path}: Manifest ID does not match YAML ID."
+            )
+
+        if metadata.get("name") != rule_name:
+            log_error(
+                f"{relative_path}: Manifest name does not match YAML name."
+            )
+
+    # Verify that every existing standalone package is represented.
+    discovered_packages = {
+        path.relative_to(ROOT_DIR.resolve()).as_posix()
+        for path in ANALYTICS_RULES_DIR.iterdir()
+        if path.is_dir()
+        and (path / METADATA_FILE).is_file()
+    }
+
+    missing_packages = discovered_packages - manifest_paths
+
+    for package in sorted(missing_packages):
+        log_error(
+            f"Standalone package is missing from deployment manifest: "
+            f"{package}"
+        )
+
+    if (
+        ERRORS == errors_before
+        and not missing_packages
+        and len(manifest_paths) == len(standalone_rules)
+    ):
+        log_pass(
+            "Standalone manifest and YAML package consistency validated"
+        )
+
 
 # ============================================================
 # MAIN EXECUTION
@@ -962,6 +1408,12 @@ def main():
         )
         return 1
 
+    # Load and validate version 2 deployment manifest.
+    manifest = load_and_validate_manifest_v2()
+
+    if manifest is None:
+        return 1
+
     # Load JSON Schema.
     schema = load_schema()
 
@@ -972,8 +1424,7 @@ def main():
     if not load_mitre_reference():
         return 1
 
-    # Discover packages.
-    # Completely empty placeholder directories are skipped.
+    # Discover existing standalone YAML packages.
     packages = sorted(
         path
         for path in ANALYTICS_RULES_DIR.iterdir()
@@ -988,7 +1439,25 @@ def main():
         for package_path in packages:
             validate_package(package_path, schema)
 
-    # Check duplicate rule IDs across all packages.
+    # Validate Common, Industry and Customer JSON/KQL content.
+    print("\n" + "=" * 65)
+    print("VALIDATING MANIFEST-DRIVEN JSON/KQL CONTENT")
+    print("=" * 65)
+
+    validate_manifest_json_scopes(manifest)
+
+    # Verify standalone manifest entries against YAML packages.
+    print("\n" + "=" * 65)
+    print("VALIDATING STANDALONE MANIFEST CONSISTENCY")
+    print("=" * 65)
+
+    validate_manifest_standalone_rules(manifest)
+
+    # Check duplicate IDs, names and KQL across both formats.
+    print("\n" + "=" * 65)
+    print("GLOBAL DUPLICATE DETECTION")
+    print("=" * 65)
+
     validate_duplicate_rule_ids()
     validate_duplicate_rule_names()
     validate_duplicate_kql_queries()
@@ -998,9 +1467,11 @@ def main():
     print("VALIDATION SUMMARY")
     print("=" * 65)
 
-    print(f"Analytics packages : {TOTAL_PACKAGES}")
-    print(f"Validation errors  : {ERRORS}")
-    print(f"Warnings           : {WARNINGS}")
+    print(f"Standalone YAML packages : {TOTAL_PACKAGES}")
+    print(f"Manifest JSON/KQL rules   : {TOTAL_JSON_RULES}")
+    print(f"Total analytics rules     : {TOTAL_PACKAGES + TOTAL_JSON_RULES}")
+    print(f"Validation errors         : {ERRORS}")
+    print(f"Warnings                  : {WARNINGS}")
 
     print("=" * 65)
 
